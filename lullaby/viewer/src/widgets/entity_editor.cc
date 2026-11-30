@@ -16,6 +16,7 @@ limitations under the License.
 
 #include "lullaby/viewer/src/widgets/entity_editor.h"
 
+#include <algorithm>
 #include "lullaby/viewer/src/builders/build_blueprint.h"
 #include "lullaby/viewer/src/file_manager.h"
 #include "lullaby/viewer/src/jsonnet_writer.h"
@@ -40,6 +41,39 @@ bool operator==(const mathfu::quat& lhs, const mathfu::quat& rhs) {
 void EntityEditor::Open() { open_ = true; }
 
 void EntityEditor::Close() { open_ = false; }
+
+int EntityEditor::NextId() {
+  static int next_id = 1;
+  return next_id++;
+}
+
+void EntityEditor::PushCommand(Command cmd) {
+  undo_stack_.push_back(std::move(cmd));
+  if (undo_stack_.size() > kMaxUndoStack) {
+    undo_stack_.pop_front();
+  }
+  redo_stack_.clear();
+}
+
+void EntityEditor::Undo() {
+  if (undo_stack_.empty()) {
+    return;
+  }
+  Command cmd = std::move(undo_stack_.back());
+  undo_stack_.pop_back();
+  cmd.undo();
+  redo_stack_.push_back(std::move(cmd));
+}
+
+void EntityEditor::Redo() {
+  if (redo_stack_.empty()) {
+    return;
+  }
+  Command cmd = std::move(redo_stack_.back());
+  redo_stack_.pop_back();
+  cmd.redo();
+  undo_stack_.push_back(std::move(cmd));
+}
 
 flatbuffers::BaseType GetBaseType(const flatbuffers::Type& type) {
   return type.base_type != BASE_TYPE_VECTOR ? type.base_type : type.element;
@@ -319,7 +353,7 @@ void EditArrayDef(const flatbuffers::FieldDef* def, VariantArray* arr) {
   int index = 0;
   for (auto iter = arr->begin(); iter != arr->end(); ++iter) {
     Variant& var = *iter;
-    ImGui::PushID(&var);
+    ImGui::PushID(index);
     bool del = false;
     if (IsValueType(type)) {
       if (ImGui::SmallButton("x")) {
@@ -666,6 +700,8 @@ void EntityEditor::AdvanceFrame() {
       auto* entity_factory = registry_->Get<EntityFactory>();
       entity_factory->Create(entity_name);
       entity_data_.clear();
+      undo_stack_.clear();
+      redo_stack_.clear();
     }
     ImGui::Separator();
 
@@ -684,8 +720,26 @@ void EntityEditor::AdvanceFrame() {
       ImGui::Combo("", &item2, names.data(), names.size());
       ImGui::SameLine();
       if (ImGui::Button("Add Component") && item2 != -1) {
+        const std::string comp_name = std::string("lull.") + names[item2];
         entity_data_.emplace_back();
-        entity_data_.back().name = std::string("lull.") + names[item2];
+        entity_data_.back().id = NextId();
+        entity_data_.back().name = comp_name;
+        const int added_id = entity_data_.back().id;
+        PushCommand({
+            [this, added_id]() {
+              for (auto it = entity_data_.begin(); it != entity_data_.end(); ++it) {
+                if (it->id == added_id) {
+                  entity_data_.erase(it);
+                  break;
+                }
+              }
+            },
+            [this, comp_name, added_id]() {
+              entity_data_.emplace_back();
+              entity_data_.back().id = added_id;
+              entity_data_.back().name = comp_name;
+            }
+        });
       }
     }
 
@@ -697,7 +751,11 @@ void EntityEditor::AdvanceFrame() {
       kDelete
     };
     for (auto iter = entity_data_.begin(); iter != entity_data_.end(); ++iter) {
-      ImGui::PushID(&iter->data);
+      // Ensure stable IDs exist for components created before this fix.
+      if (iter->id == 0) {
+        iter->id = NextId();
+      }
+      ImGui::PushID(iter->id);
       const StructDef* struct_def =
           parser_->structs_.Lookup(iter->name.c_str());
       Options opt = kNothing;
@@ -736,22 +794,131 @@ void EntityEditor::AdvanceFrame() {
 
       if (opt == kMoveUp) {
         if (iter != entity_data_.begin()) {
-          std::swap(*iter, *(iter - 1));
+          const int id_a = (iter - 1)->id;
+          const int id_b = iter->id;
+          std::iter_swap(iter, iter - 1);
+          PushCommand({
+              [this, id_a, id_b]() {
+                auto it_a = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_a](const ComponentData& c) { return c.id == id_a; });
+                auto it_b = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_b](const ComponentData& c) { return c.id == id_b; });
+                if (it_a != entity_data_.end() && it_b != entity_data_.end()) {
+                  std::iter_swap(it_a, it_b);
+                }
+              },
+              [this, id_a, id_b]() {
+                auto it_a = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_a](const ComponentData& c) { return c.id == id_a; });
+                auto it_b = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_b](const ComponentData& c) { return c.id == id_b; });
+                if (it_a != entity_data_.end() && it_b != entity_data_.end()) {
+                  std::iter_swap(it_a, it_b);
+                }
+              }
+          });
           break;
         }
       } else if (opt == kMoveDown) {
         if (iter + 1 != entity_data_.end()) {
-          std::swap(*iter, *(iter + 1));
+          const int id_a = iter->id;
+          const int id_b = (iter + 1)->id;
+          std::iter_swap(iter, iter + 1);
+          PushCommand({
+              [this, id_a, id_b]() {
+                auto it_a = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_a](const ComponentData& c) { return c.id == id_a; });
+                auto it_b = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_b](const ComponentData& c) { return c.id == id_b; });
+                if (it_a != entity_data_.end() && it_b != entity_data_.end()) {
+                  std::iter_swap(it_a, it_b);
+                }
+              },
+              [this, id_a, id_b]() {
+                auto it_a = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_a](const ComponentData& c) { return c.id == id_a; });
+                auto it_b = std::find_if(entity_data_.begin(), entity_data_.end(),
+                    [id_b](const ComponentData& c) { return c.id == id_b; });
+                if (it_a != entity_data_.end() && it_b != entity_data_.end()) {
+                  std::iter_swap(it_a, it_b);
+                }
+              }
+          });
           break;
         }
       } else if (opt == kClear) {
+        const int cleared_id = iter->id;
+        VariantMap old_data = std::move(iter->data);
         iter->data.clear();
+        PushCommand({
+            [this, cleared_id, old_data]() mutable {
+              for (auto& c : entity_data_) {
+                if (c.id == cleared_id) {
+                  c.data = std::move(old_data);
+                  break;
+                }
+              }
+            },
+            [this, cleared_id]() {
+              for (auto& c : entity_data_) {
+                if (c.id == cleared_id) {
+                  c.data.clear();
+                  break;
+                }
+              }
+            }
+        });
       } else if (opt == kDelete) {
+        const size_t delete_index = iter - entity_data_.begin();
+        const int deleted_id = iter->id;
+        const std::string deleted_name = iter->name;
+        VariantMap deleted_data = std::move(iter->data);
         entity_data_.erase(iter);
+        PushCommand({
+            [this, delete_index, deleted_id, deleted_name, deleted_data]() mutable {
+              auto it = entity_data_.begin() + delete_index;
+              ComponentData restored;
+              restored.id = deleted_id;
+              restored.name = deleted_name;
+              restored.data = std::move(deleted_data);
+              entity_data_.insert(it, std::move(restored));
+            },
+            [this, deleted_id]() {
+              for (auto it = entity_data_.begin(); it != entity_data_.end(); ++it) {
+                if (it->id == deleted_id) {
+                  entity_data_.erase(it);
+                  break;
+                }
+              }
+            }
+        });
         break;
       }
     }
   }
+
+  // Handle keyboard shortcuts for undo/redo.
+  {
+    ImGuiIO& io = ImGui::GetIO();
+    static bool z_was_down = false;
+    static bool y_was_down = false;
+    const bool z_down = io.KeysDown[io.KeyMap[ImGuiKey_Z]];
+    const bool y_down = io.KeysDown[io.KeyMap[ImGuiKey_Y]];
+
+    if (io.KeyCtrl && z_down && !z_was_down) {
+      if (io.KeyShift) {
+        Redo();
+      } else {
+        Undo();
+      }
+    }
+    if (io.KeyCtrl && y_down && !y_was_down) {
+      Redo();
+    }
+    z_was_down = z_down;
+    y_was_down = y_down;
+  }
+
   ImGui::End();
 }
 

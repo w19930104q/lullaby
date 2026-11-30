@@ -18,6 +18,8 @@ limitations under the License.
 #define LULLABY_VIEWER_SRC_WIDGETS_ENTITY_EDITOR_H_
 
 #include <memory>
+#include <deque>
+#include <functional>
 #include "flatbuffers/idl.h"
 #include "lullaby/util/common_types.h"
 #include "lullaby/util/registry.h"
@@ -34,17 +36,33 @@ class EntityEditor {
   void Close();
   void AdvanceFrame();
 
+  void Undo();
+  void Redo();
+
  private:
   struct ComponentData {
+    int id = 0;
     std::string name;
     VariantMap data;
   };
+
+  struct Command {
+    std::function<void()> undo;
+    std::function<void()> redo;
+  };
+
+  static int NextId();
+
+  void PushCommand(Command cmd);
 
   Registry* registry_ = nullptr;
   bool open_ = true;
   flatbuffers::IDLOptions idl_opts_;
   std::unique_ptr<flatbuffers::Parser> parser_;
   std::vector<ComponentData> entity_data_;
+  std::deque<Command> undo_stack_;
+  std::deque<Command> redo_stack_;
+  static constexpr int kMaxUndoStack = 64;
 };
 
 }  // namespace tool
