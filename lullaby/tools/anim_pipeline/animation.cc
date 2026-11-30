@@ -196,14 +196,45 @@ void Animation::PruneNodes(FlatChannelId channel_id) {
   }
   n.resize(write);
 
-  // If value is constant for the entire time, remove the second node so that
-  // we know to output a constant value in `OutputFlatBuffer()`.
+  // After pruning, regenerate derivatives so that first/last node tangents
+  // are consistent with their actual surviving neighbours rather than the
+  // original neighbours that may have been pruned away.
+  if (n.size() > 1) {
+    std::vector<float> tangents;
+    tangents.reserve(n.size() - 1);
+    for (size_t i = 1; i < n.size(); ++i) {
+      const float dx = static_cast<float>(n[i].time - n[i - 1].time);
+      const float dy = n[i].val - n[i - 1].val;
+      tangents.push_back((dx > 0.f) ? (dy / dx) : 0.f);
+    }
+    for (size_t i = 0; i < n.size(); ++i) {
+      if (i == 0) {
+        n[i].derivative = tangents.front();
+      } else if (i == n.size() - 1) {
+        n[i].derivative = tangents.back();
+      } else {
+        if (n[i].time == n[i + 1].time) {
+          n[i].derivative = tangents[i - 1];
+        } else if (n[i].time == n[i - 1].time) {
+          n[i].derivative = tangents[i];
+        } else {
+          n[i].derivative = (tangents[i - 1] + tangents[i]) * 0.5f;
+        }
+      }
+    }
+  }
+
+  // If value is constant for the entire time, keep both the first and last
+  // node so the channel's time extent is preserved for ShiftTime,
+  // ExtendChannelsToTime, and repeat detection.
   const bool is_const =
       n.size() == 2 && fabs(n[0].val - n[1].val) < tolerance &&
       fabs(DerivativeAngle(n[0].derivative)) < tolerances_.derivative_angle &&
       fabs(DerivativeAngle(n[1].derivative)) < tolerances_.derivative_angle;
   if (is_const) {
-    n.resize(1);
+    // Keep both endpoints; ExportAnimation will emit a ConstantOp for
+    // single-node curves, so having two identical nodes is equivalent
+    // but preserves the time span for pipeline operations.
   }
 }
 

@@ -63,15 +63,32 @@ void AnimCurve::Finish(const Tolerances& tolerances) {
   GenerateDerivatives();
   Minimize(tolerance);
   PruneNodes(tolerance, tolerances.derivative_angle);
+  // After Minimize and PruneNodes, the first and last nodes may still carry
+  // derivatives computed from neighbours that were pruned away. Regenerate
+  // derivatives so that tangents are consistent with the actual surviving
+  // adjacent nodes, preventing stale "previous version" tangents when the
+  // curve is subsequently trimmed, appended, or looped.
+  GenerateDerivatives();
 
   // If, after all that work, we end up with a "flat" curve, we can remove all
   // the extraneous nodes.
   auto const_value = GetConstValue(tolerances);
   if (const_value) {
-    if (*const_value == ChannelDefaultValue(type_)) {
+    // Only collapse curves that are constant across their entire time range
+    // AND whose constant value is the channel default (e.g. 0 for translate).
+    // For non-default constants, preserve a single node at the curve's first
+    // time so downstream operations (ShiftTime, ExtendChannelsToTime, loop
+    // repeat detection) see the correct temporal extent.
+    const float default_value = ChannelDefaultValue(type_);
+    const float const_val = *const_value;
+    if (std::fabs(const_val - default_value) < tolerance) {
       nodes_.clear();
     } else {
-      nodes_.erase(nodes_.begin() + 1, nodes_.end());
+      // Preserve the first node (at its original time) and the last node
+      // (at end time) so that the channel retains its time span. This is
+      // critical for correct MinAnimatedTimeMs/MaxAnimatedTimeMs and
+      // subsequent loop/trim/append operations.
+      nodes_.erase(nodes_.begin() + 1, nodes_.end() - 1);
     }
   }
 }

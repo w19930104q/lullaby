@@ -158,7 +158,7 @@ DataContainer ExportAnimation(AnimationPtr anim, Logger& log) {
   anim_def.version = 1;
   anim_def.repeat = anim->Repeat();
   anim_def.length_in_seconds =
-      (anim->MaxAnimatedTimeMs() - anim->MinAnimatedTimeMs()) * 1000.0f;
+    (anim->MaxAnimatedTimeMs() - anim->MinAnimatedTimeMs()) / 1000.0f;
 
   const size_t num_bones = anim->NumBones();
   anim_def.bone_names.reserve(num_bones);
