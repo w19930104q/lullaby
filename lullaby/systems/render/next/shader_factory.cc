@@ -77,9 +77,17 @@ ShaderFactory::ShaderFactory(Registry* registry) : registry_(registry) {}
 ShaderPtr ShaderFactory::LoadShader(const ShaderCreateParams& params) {
   const HashValue key = HashLoadParams(params);
 
-  ShaderPtr shader =
-      shaders_.Create(key, [this, &params]() { return LoadImpl(params); });
-  shaders_.Release(key);
+  ShaderPtr old_shader = GetCachedShader(key);
+  shaders_.Erase(key);
+  ShaderPtr shader = LoadImpl(params);
+  if (!shader) {
+    shader = std::move(old_shader);
+    if (shader) {
+      CacheShader(key, shader);
+    }
+  } else {
+    CacheShader(key, shader);
+  }
   return shader;
 }
 
@@ -111,7 +119,7 @@ ShaderPtr ShaderFactory::LoadShaderFromDef(const ShaderDefT& shader_def,
       !shader_data.HasStage(ShaderStageType_Fragment) ||
       !shader_data.HasStage(ShaderStageType_Vertex)) {
     LOG(ERROR) << "Failed to process shader.";
-    return std::make_shared<Shader>(shader_data.GetDescription());
+    return nullptr;
   }
 
   // Construct the shader handles.

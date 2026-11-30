@@ -768,7 +768,9 @@ std::shared_ptr<Material> RenderSystemNext::CreateMaterialFromMaterialInfo(
   } else {
     shader = std::make_shared<Shader>(ShaderDescription(shading_model));
   }
-  material->SetShader(shader);
+  if (shader) {
+    material->SetShader(shader);
+  }
   return material;
 }
 
@@ -2425,8 +2427,10 @@ void RenderSystemNext::RebuildShader(RenderComponent* component,
     const ShaderCreateParams shader_params = CreateShaderParams(
         shader->GetDescription().shading_model, component, submesh_index,
         material);
-    shader = shader_factory_->LoadShader(shader_params);
-    material->SetShader(shader);
+    ShaderPtr new_shader = shader_factory_->LoadShader(shader_params);
+    if (new_shader) {
+      material->SetShader(new_shader);
+    }
   }
 }
 }  // namespace lull
