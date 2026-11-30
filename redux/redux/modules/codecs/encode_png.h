@@ -22,8 +22,15 @@ limitations under the License.
 
 namespace redux {
 
+struct EncodePngOptions {
+  // If true, writes an sRGB chunk into the PNG so that decoders know the
+  // image data is stored in the sRGB colour space.
+  bool srgb = false;
+};
+
 // Encodes the image as a PNG data buffer.
 DataContainer EncodePng(const ImageData& src);
+DataContainer EncodePng(const ImageData& src, const EncodePngOptions& options);
 
 }  // namespace redux
 

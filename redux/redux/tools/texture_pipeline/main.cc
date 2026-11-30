@@ -30,6 +30,15 @@ ABSL_FLAG(std::vector<std::string>, input, std::vector<std::string>{},
           "Input image(s).");
 ABSL_FLAG(std::string, output, "", "Output image.");
 ABSL_FLAG(bool, generate_mipmaps, false, "Generates MipMap levels for image.");
+ABSL_FLAG(bool, premultiplied_alpha, false,
+          "Source image has premultiplied (associated) alpha. Mipmap "
+          "generation will unpremultiply before filtering and re-premultiply "
+          "after, preventing dark fringes at transparent edges.");
+ABSL_FLAG(bool, srgb, false,
+          "Source image RGB channels are sRGB-encoded. Mipmap generation "
+          "will convert to linear space before filtering and back to sRGB "
+          "after.");
+
 
 namespace redux::tool {
 
@@ -47,7 +56,9 @@ static int RunTexturePipeline() {
     CHECK(in.ok()) << "Could not open input file: " << input;
     loaded_inputs.push_back(std::move(*in));
 
-    ImageData image = DecodeImage(loaded_inputs.back(), {});
+    DecodeImageOptions decode_opts;
+    decode_opts.premultiply_alpha = absl::GetFlag(FLAGS_premultiplied_alpha);
+    ImageData image = DecodeImage(loaded_inputs.back(), decode_opts);
     CHECK(image.GetNumBytes() > 0) << "Unable to decode input file.";
     decoded_images.push_back(std::move(image));
   }
@@ -55,7 +66,10 @@ static int RunTexturePipeline() {
   if (absl::GetFlag(FLAGS_generate_mipmaps)) {
     CHECK_EQ(decoded_images.size(), 1)
         << "Can only generate mipmaps for a single image";
-    decoded_images = GenerateMipmaps(std::move(decoded_images[0]));
+    GenerateMipmapsOptions mip_opts;
+    mip_opts.premultiplied_alpha = absl::GetFlag(FLAGS_premultiplied_alpha);
+    mip_opts.srgb = absl::GetFlag(FLAGS_srgb);
+    decoded_images = GenerateMipmaps(std::move(decoded_images[0]), mip_opts);
   }
 
   DataContainer out;
@@ -63,7 +77,9 @@ static int RunTexturePipeline() {
   const std::string_view ext = GetExtension(output);
   if (ext == ".png") {
     CHECK_EQ(decoded_images.size(), 1) << "PNGs can only be a single image.";
-    out = EncodePng(decoded_images[0]);
+    EncodePngOptions png_opts;
+    png_opts.srgb = absl::GetFlag(FLAGS_srgb);
+    out = EncodePng(decoded_images[0], png_opts);
   } else if (ext == ".webp") {
     CHECK_EQ(decoded_images.size(), 1) << "WEBPs can only be a single image.";
     out = EncodeWebp(decoded_images[0]);

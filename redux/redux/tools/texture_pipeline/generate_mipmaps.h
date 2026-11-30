@@ -23,9 +23,23 @@ limitations under the License.
 
 namespace redux::tool {
 
+// Options controlling mipmap generation behaviour.
+struct GenerateMipmapsOptions {
+  // If true, RGB channels are treated as sRGB-encoded and will be converted
+  // to linear space before filtering, then back to sRGB after.
+  bool srgb = false;
+
+  // If true, the source image is assumed to have premultiplied (associated)
+  // alpha. The mipmap generator will unpremultiply before filtering and
+  // re-premultiply after, preventing dark/gray fringes at transparent edges.
+  bool premultiplied_alpha = false;
+};
+
 // Generates a vector of mipmap levels for the given image.  The top level
 // image will also be included in the vector.
 std::vector<ImageData> GenerateMipmaps(ImageData image);
+std::vector<ImageData> GenerateMipmaps(ImageData image,
+                                       const GenerateMipmapsOptions& options);
 
 }  // namespace redux::tool
 

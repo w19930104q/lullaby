@@ -62,6 +62,10 @@ static void PngWriteFn(png_structp png_ptr, png_bytep data, png_size_t length) {
 static void PngFlushFn(png_structp png_ptr) {}
 
 DataContainer EncodePng(const ImageData& src) {
+  return EncodePng(src, EncodePngOptions{});
+}
+
+DataContainer EncodePng(const ImageData& src, const EncodePngOptions& options) {
   std::vector<uint8_t> encoded_png;
 
   // Create basic png struct.
@@ -81,6 +85,13 @@ DataContainer EncodePng(const ImageData& src) {
   png_set_IHDR(png, png_info, src.GetSize().x, src.GetSize().y, bit_depth,
                color_type, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
                PNG_FILTER_TYPE_DEFAULT);
+
+  // Write sRGB chunk if requested, so downstream consumers know the image
+  // data is encoded in the sRGB colour space.
+  if (options.srgb) {
+    png_set_sRGB(png, png_info, PNG_sRGB_INTENT_PERCEPTUAL);
+  }
+
   png_write_info(png, png_info);
 
   // Encode pixel data.

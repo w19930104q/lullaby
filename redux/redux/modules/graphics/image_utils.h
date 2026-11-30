@@ -54,6 +54,28 @@ bool IsCompressedFormat(ImageFormat format);
 // Returns true if the format is for a container (eg. ktx) image type.
 bool IsContainerFormat(ImageFormat format);
 
+
+// Converts a single sRGB-encoded byte value to linear float [0,1].
+float SrgbByteToLinear(uint8_t srgb_byte);
+
+// Converts a linear float [0,1] to an sRGB-encoded byte value.
+uint8_t LinearToSrgbByte(float linear);
+
+// Converts an entire RGBA8888 image from sRGB to linear space in-place.
+// Only the first 3 channels (RGB) are converted; alpha is unchanged.
+void ConvertSrgbToLinear(uint8_t* data, const vec2i& size, int channels);
+
+// Converts an entire RGBA8888 image from linear to sRGB space in-place.
+// Only the first 3 channels (RGB) are converted; alpha is unchanged.
+void ConvertLinearToSrgb(uint8_t* data, const vec2i& size, int channels);
+
+// Unpremultiplies (divides) RGB by alpha for an RGBA8888 image in-place.
+// Pixels with alpha == 0 are left as-is.
+void UnpremultiplyAlpha(uint8_t* data, const vec2i& size);
+
+// Premultiplies (multiplies) RGB by alpha for an RGBA8888 image in-place.
+void PremultiplyAlpha(uint8_t* data, const vec2i& size);
+
 }  // namespace redux
 
 #endif  // REDUX_MODULES_GRAPHICS_IMAGE_UTILS_H_

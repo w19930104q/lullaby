@@ -17,6 +17,8 @@ limitations under the License.
 #include "redux/modules/graphics/image_utils.h"
 
 #include <cstddef>
+#include <cmath>
+#include <algorithm>
 #include <cstring>
 
 namespace redux {
@@ -142,6 +144,75 @@ bool IsCompressedFormat(ImageFormat format) {
 
 bool IsContainerFormat(ImageFormat format) {
   return format == ImageFormat::Ktx;
+}
+
+
+float SrgbByteToLinear(uint8_t srgb_byte) {
+  const float c = srgb_byte / 255.0f;
+  if (c <= 0.04045f) {
+    return c / 12.92f;
+  }
+  return std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+uint8_t LinearToSrgbByte(float linear) {
+  float c;
+  if (linear <= 0.0031308f) {
+    c = 12.92f * linear;
+  } else {
+    c = 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
+  }
+  c = std::max(0.0f, std::min(1.0f, c));
+  return static_cast<uint8_t>(c * 255.0f + 0.5f);
+}
+
+void ConvertSrgbToLinear(uint8_t* data, const vec2i& size, int channels) {
+  const int num_pixels = size.x * size.y;
+  for (int i = 0; i < num_pixels; ++i) {
+    for (int c = 0; c < 3 && c < channels; ++c) {
+      const float linear = SrgbByteToLinear(data[i * channels + c]);
+      data[i * channels + c] = static_cast<uint8_t>(linear * 255.0f + 0.5f);
+    }
+  }
+}
+
+void ConvertLinearToSrgb(uint8_t* data, const vec2i& size, int channels) {
+  const int num_pixels = size.x * size.y;
+  for (int i = 0; i < num_pixels; ++i) {
+    for (int c = 0; c < 3 && c < channels; ++c) {
+      data[i * channels + c] = LinearToSrgbByte(data[i * channels + c] / 255.0f);
+    }
+  }
+}
+
+void UnpremultiplyAlpha(uint8_t* data, const vec2i& size) {
+  const int num_pixels = size.x * size.y;
+  for (int i = 0; i < num_pixels; ++i) {
+    uint8_t* pixel = data + i * 4;
+    const uint8_t alpha = pixel[3];
+    if (alpha > 0 && alpha < 255) {
+      pixel[0] = static_cast<uint8_t>(
+          std::min(255, (static_cast<int>(pixel[0]) * 255) / alpha));
+      pixel[1] = static_cast<uint8_t>(
+          std::min(255, (static_cast<int>(pixel[1]) * 255) / alpha));
+      pixel[2] = static_cast<uint8_t>(
+          std::min(255, (static_cast<int>(pixel[2]) * 255) / alpha));
+    }
+  }
+}
+
+void PremultiplyAlpha(uint8_t* data, const vec2i& size) {
+  const int num_pixels = size.x * size.y;
+  for (int i = 0; i < num_pixels; ++i) {
+    uint8_t* pixel = data + i * 4;
+    const auto alpha = static_cast<uint16_t>(pixel[3]);
+    pixel[0] =
+        static_cast<uint8_t>((static_cast<uint16_t>(pixel[0]) * alpha) / 255);
+    pixel[1] =
+        static_cast<uint8_t>((static_cast<uint16_t>(pixel[1]) * alpha) / 255);
+    pixel[2] =
+        static_cast<uint8_t>((static_cast<uint16_t>(pixel[2]) * alpha) / 255);
+  }
 }
 
 }  // namespace redux
